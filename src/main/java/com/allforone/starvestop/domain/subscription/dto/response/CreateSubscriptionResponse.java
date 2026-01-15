@@ -14,6 +14,7 @@ public class CreateSubscriptionResponse {
     private final Long subscriptionId;
     private final Long storeId;
     private final String subscriptionName;
+    private final String subscriptionDescription;
     private final BigDecimal price;
     private final LocalDateTime createdAt;
 
@@ -22,6 +23,7 @@ public class CreateSubscriptionResponse {
                 subscription.getId(),
                 subscription.getStore().getId(),
                 subscription.getSubscriptionName(),
+                subscription.getDescription(),
                 subscription.getPrice(),
                 subscription.getCreatedAt()
         );
