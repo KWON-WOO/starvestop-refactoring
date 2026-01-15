@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 @Getter
 @AllArgsConstructor
 public class CreateProductResponse {
-
     private final Long productId;
     private final Long storeId;
     private final String productName;
