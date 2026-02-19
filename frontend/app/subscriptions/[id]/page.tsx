@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Calendar, MapPin, Clock, Loader2, Store, Users } from 'lucide-react';
+import { ArrowLeft, Calendar, MapPin, Clock, Loader2, Store, Users, MessageCircle } from 'lucide-react';
+import { openOrCreateChatRoom } from '@/lib/helpers/chat';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -126,19 +127,12 @@ export default function SubscriptionDetailPage() {
         fetchData();
     }, [subscriptionId, location]);
 
-    const handleSubscribe = async () => {
-        try {
-            await subscriptionsApi.subscribe(subscriptionId);
-            alert('구독 신청이 완료되었습니다!');
-            router.push('/mypage/subscriptions');
-        } catch (error) {
-            console.error('❌ 구독 신청 실패:', error);
-            alert('구독 신청에 실패했습니다. 다시 시도해주세요.');
+    const handleContactStore = async () => {
+        if (!subscription?.storeId) {
+            alert('매장 정보를 불러오는 중입니다');
+            return;
         }
-    };
-
-    const handleContactStore = () => {
-        alert('가게 문의 기능은 준비 중입니다.');
+        await openOrCreateChatRoom(subscription.storeId, router);
     };
 
     if (loading) {
@@ -270,8 +264,9 @@ export default function SubscriptionDetailPage() {
                 {/* 구독 관리 */}
                 <Card className="mb-6">
                     <h2 className="text-xl font-bold text-gray-900 mb-4">구독 관련 문의</h2>
-                    <Button variant="outline" fullWidth onClick={handleContactStore}>
-                        <Store className="w-5 h-5 mr-2" />
+                    {/* 가게 문의 */}
+                    <Button size="lg" fullWidth onClick={handleContactStore}>
+                        <MessageCircle className="w-5 h-5 mr-2" />
                         가게에 문의하기
                     </Button>
                 </Card>
@@ -292,7 +287,6 @@ export default function SubscriptionDetailPage() {
                     variant="secondary"
                     size="lg"
                     fullWidth
-                    onClick={handleSubscribe}
                     disabled={!subscription.joinable || subscription.stock === 0}
                     className="mb-4"
                 >
