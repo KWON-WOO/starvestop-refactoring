@@ -29,7 +29,7 @@ public interface NotificationJobRepository extends JpaRepository<NotificationJob
             WHERE n.status = :status
               AND n.targetDatetime <= :now
               AND (n.nextRetryAt IS NULL OR n.nextRetryAt <= :now)
-            ORDER BY n.id ASC
+            ORDER BY n.targetDatetime ASC, n.id ASC
             """)
     List<NotificationJob> findClaimableJobs(
             @Param("status") JobStatus status,

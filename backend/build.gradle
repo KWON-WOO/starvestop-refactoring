@@ -87,10 +87,13 @@ tasks.named('test') {
 
 test {
     useJUnitPlatform {
+        def excluded = ['concurrency']
         if (!project.hasProperty('includeBenchmark')) {
-            excludeTags 'concurrency', 'benchmark'
-        } else {
-            excludeTags 'concurrency'
+            excluded << 'benchmark'
         }
+        if (!project.hasProperty('includeMysqlVerify')) {
+            excluded << 'mysql-verify'
+        }
+        excludeTags(*excluded)
     }
 }
