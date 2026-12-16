@@ -7,8 +7,6 @@ import com.allforone.starvestop.common.dto.CommonResponse;
 import com.allforone.starvestop.common.enums.SuccessMessage;
 import com.allforone.starvestop.domain.notification.dto.NotificationDto;
 import com.allforone.starvestop.domain.notification.dto.NotificationMulticastRequest;
-import com.allforone.starvestop.domain.notification.scheduler.DailyNotificationScheduler;
-import com.allforone.starvestop.domain.notification.service.NotificationJobService;
 import com.allforone.starvestop.domain.notification.service.UserNotificationService;
 import com.allforone.starvestop.domain.notification.dto.NotificationTokenRequest;
 import com.google.firebase.messaging.BatchResponse;
@@ -23,8 +21,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,9 +35,6 @@ import java.util.Map;
 public class UserNotificationController {
 
     private final UserNotificationService userNotificationService;
-    private final NotificationJobService notificationJobService;
-    private final DailyNotificationScheduler dailyNotificationScheduler;
-    private final Clock clock;
 
     @Operation(summary = "FCM 토큰 저장" + ApiRoleLabels.USER_OWNER)
     @PostMapping("/save/token")
@@ -81,30 +74,5 @@ public class UserNotificationController {
         result.put("response", response);
 
         return ResponseEntity.ok(CommonResponse.success(SuccessMessage.NOTIFICATION_SEND_SUCCESS, result));
-    }
-
-    @PostMapping("/test")
-    public void test() {
-        notificationJobService.sendNotificationJob(LocalDateTime.now(clock));
-    }
-
-    @PostMapping("/test/overhead/async")
-    public void testAsyncNetworkOverheadTest() {
-        notificationJobService.asyncTest(LocalDateTime.now(clock));
-    }
-
-    @PostMapping("/test/overhead/sync")
-    public void testSyncNetworkOverheadTest() {
-        notificationJobService.syncTest(LocalDateTime.now(clock));
-    }
-
-    @PostMapping("/test/zombiejob")
-    public void testRecoverZombieJobs() {
-        notificationJobService.recoverZombieJobs(LocalDateTime.now(clock));
-    }
-
-    @PostMapping("/test/preloading")
-    public void testPreloading() {
-        dailyNotificationScheduler.preload();
     }
 }

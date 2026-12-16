@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -60,6 +61,7 @@ public class NotificationJobService {
     private final int zombieTimeoutMinutes;
     private final int maxRetryCount;
     private final long retryBackoffMinutes;
+    private final long batchTimeoutSeconds;
 
     @Autowired
     public NotificationJobService(
@@ -75,7 +77,8 @@ public class NotificationJobService {
             @Value("${fcm.async.max-in-flight:20}") int maxInFlightBatches,
             @Value("${fcm.zombie.timeout-minutes:10}") int zombieTimeoutMinutes,
             @Value("${fcm.zombie.max-retry-count:3}") int maxRetryCount,
-            @Value("${fcm.retry.backoff-minutes:1}") long retryBackoffMinutes
+            @Value("${fcm.retry.backoff-minutes:1}") long retryBackoffMinutes,
+            @Value("${fcm.async.batch-timeout-seconds:30}") long batchTimeoutSeconds
     ) {
         this.clearTokenService = clearTokenService;
         this.userNotificationRepository = userNotificationRepository;
@@ -90,11 +93,12 @@ public class NotificationJobService {
         this.zombieTimeoutMinutes = zombieTimeoutMinutes;
         this.maxRetryCount = maxRetryCount;
         this.retryBackoffMinutes = retryBackoffMinutes;
+        this.batchTimeoutSeconds = Math.max(1L, batchTimeoutSeconds);
     }
 
     public PreloadResult preload(long cursorId) {
-        int dayBit = DayBit.todayBit();
         LocalDate today = LocalDate.now(clock);
+        int dayBit = DayBit.of(today.getDayOfWeek());
 
         List<NotificationTargetDto> targetList =
                 userNotificationRepository.findByTargetList(dayBit, cursorId, PRELOAD_PAGE_SIZE);
@@ -155,74 +159,77 @@ public class NotificationJobService {
         List<CompletableFuture<Void>> inFlightFutures = new ArrayList<>();
         BatchCounters counters = new BatchCounters();
 
-        while (true) {
-            try {
-                inFlightSemaphore.acquire();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("[FCM] 비동기 발송 루프 인터럽트 감지 - 진행 중인 배치 완료 대기 후 종료");
-                break;
-            }
-
-            List<ClaimedNotificationJob> claimedJobs;
-            try {
-                claimedJobs = stateService.claimPendingBatch(now, BATCH_SIZE);
-            } catch (RuntimeException e) {
-                inFlightSemaphore.release();
-                throw e;
-            }
-
-            if (claimedJobs.isEmpty()) {
-                inFlightSemaphore.release();
-                break;
-            }
-
-            counters.batchCount.incrementAndGet();
-            counters.totalDispatched.addAndGet(claimedJobs.size());
-            List<Message> messages = toMessages(claimedJobs);
-
-            CompletableFuture<List<FcmMessageResult>> sendFuture;
-            try {
-                sendFuture = fcmSender.sendAllAsync(messages);
-            } catch (RuntimeException e) {
+        try {
+            while (true) {
                 try {
-                    handleBatchFailure(claimedJobs, e, counters);
-                } finally {
-                    inFlightSemaphore.release();
+                    inFlightSemaphore.acquire();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    log.warn("[FCM] 비동기 발송 루프 인터럽트 감지 - 진행 중인 배치 완료 대기 후 종료");
+                    break;
                 }
-                continue;
-            }
 
-            CompletableFuture<Void> completionFuture = sendFuture
-                    .handleAsync((results, ex) -> {
-                        try {
-                            if (ex != null) {
-                                handleBatchFailure(claimedJobs, ex, counters);
-                            } else if (results == null || results.size() != claimedJobs.size()) {
-                                handleBatchFailure(
-                                        claimedJobs,
-                                        new IllegalStateException(
-                                                "FCM 결과 건수 불일치: expected=" + claimedJobs.size()
-                                                        + ", actual=" + (results == null ? "null" : results.size())
-                                        ),
-                                        counters
-                                );
-                            } else {
-                                handleBatchSuccess(claimedJobs, results, counters);
+                List<ClaimedNotificationJob> claimedJobs;
+                try {
+                    claimedJobs = stateService.claimPendingBatch(now, BATCH_SIZE);
+                } catch (RuntimeException e) {
+                    inFlightSemaphore.release();
+                    throw e;
+                }
+
+                if (claimedJobs.isEmpty()) {
+                    inFlightSemaphore.release();
+                    break;
+                }
+
+                counters.batchCount.incrementAndGet();
+                counters.totalDispatched.addAndGet(claimedJobs.size());
+                List<Message> messages = toMessages(claimedJobs);
+
+                CompletableFuture<List<FcmMessageResult>> sendFuture;
+                try {
+                    sendFuture = fcmSender.sendAllAsync(messages);
+                } catch (RuntimeException e) {
+                    try {
+                        handleBatchFailure(claimedJobs, e, counters);
+                    } finally {
+                        inFlightSemaphore.release();
+                    }
+                    continue;
+                }
+
+                CompletableFuture<Void> completionFuture = sendFuture
+                        .orTimeout(batchTimeoutSeconds, TimeUnit.SECONDS)
+                        .handleAsync((results, ex) -> {
+                            try {
+                                if (ex != null) {
+                                    handleBatchFailure(claimedJobs, ex, counters);
+                                } else if (results == null || results.size() != claimedJobs.size()) {
+                                    handleBatchFailure(
+                                            claimedJobs,
+                                            new IllegalStateException(
+                                                    "FCM 결과 건수 불일치: expected=" + claimedJobs.size()
+                                                            + ", actual=" + (results == null ? "null" : results.size())
+                                            ),
+                                            counters
+                                    );
+                                } else {
+                                    handleBatchSuccess(claimedJobs, results, counters);
+                                }
+                            } catch (Exception callbackError) {
+                                log.error("[FCM] 배치 결과 반영 중 예기치 못한 오류 발생 (size={})", claimedJobs.size(), callbackError);
+                            } finally {
+                                inFlightSemaphore.release();
                             }
-                        } catch (Exception callbackError) {
-                            log.error("[FCM] 배치 결과 반영 중 예기치 못한 오류 발생 (size={})", claimedJobs.size(), callbackError);
-                        } finally {
-                            inFlightSemaphore.release();
-                        }
-                        return null;
-                    }, fcmThreadPool);
+                            return null;
+                        }, fcmThreadPool);
 
-            inFlightFutures.add(completionFuture);
-        }
-
-        if (!inFlightFutures.isEmpty()) {
-            CompletableFuture.allOf(inFlightFutures.toArray(CompletableFuture[]::new)).join();
+                inFlightFutures.add(completionFuture);
+            }
+        } finally {
+            if (!inFlightFutures.isEmpty()) {
+                CompletableFuture.allOf(inFlightFutures.toArray(CompletableFuture[]::new)).join();
+            }
         }
 
         long elapsedMs = System.currentTimeMillis() - startTime;

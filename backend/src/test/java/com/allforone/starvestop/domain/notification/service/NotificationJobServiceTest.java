@@ -1,8 +1,10 @@
 package com.allforone.starvestop.domain.notification.service;
 
+import com.allforone.starvestop.domain.notification.controller.NotificationTestController;
 import com.allforone.starvestop.domain.notification.dto.ClaimedNotificationJob;
 import com.allforone.starvestop.domain.notification.dto.FcmMessageResult;
 import com.allforone.starvestop.domain.notification.dto.NotificationDispatchSummary;
+import com.allforone.starvestop.domain.notification.enums.DayBit;
 import com.allforone.starvestop.domain.notification.repository.NotificationJobJdbcRepository;
 import com.allforone.starvestop.domain.notification.repository.NotificationJobRepository;
 import com.allforone.starvestop.domain.notification.repository.UserNotificationRepository;
@@ -15,9 +17,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -25,9 +29,11 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -86,6 +92,10 @@ class NotificationJobServiceTest {
     }
 
     private NotificationJobService createService(int maxInFlight) {
+        return createService(maxInFlight, fixedClock, 30L);
+    }
+
+    private NotificationJobService createService(int maxInFlight, Clock clock, long batchTimeoutSeconds) {
         return new NotificationJobService(
                 clearTokenService,
                 userNotificationRepository,
@@ -95,11 +105,12 @@ class NotificationJobServiceTest {
                 stateService,
                 fcmSender,
                 fcmThreadPool,
-                fixedClock,
+                clock,
                 maxInFlight,
                 10,
                 3,
-                1L
+                1L,
+                batchTimeoutSeconds
         );
     }
 
@@ -266,5 +277,97 @@ class NotificationJobServiceTest {
                 eq(FIXED_NOW),
                 eq(FIXED_NOW.plusMinutes(1))
         );
+    }
+
+    @Test
+    @DisplayName("FCM 응답이 지연되어 배치 타임아웃이 초과되면 무한 대기하지 않고 재시도 상태로 복구된다")
+    void sendNotificationJob_recoversJobsOnBatchTimeout() {
+        NotificationJobService service = createService(2, fixedClock, 1L);
+
+        List<ClaimedNotificationJob> batch = List.of(
+                new ClaimedNotificationJob(30L, "tok-hang", "구독30", 0)
+        );
+        when(stateService.claimPendingBatch(eq(FIXED_NOW), anyInt()))
+                .thenReturn(batch)
+                .thenReturn(List.of());
+
+        // 응답이 오지 않는 미완료 Future
+        when(fcmSender.sendAllAsync(anyList())).thenReturn(new CompletableFuture<>());
+
+        NotificationDispatchSummary summary = service.sendNotificationJob(FIXED_NOW);
+
+        assertThat(summary.retriedCount()).isEqualTo(1);
+        verify(stateService).recordBatchOutcome(
+                eq(List.of()),
+                eq(List.of()),
+                eq(List.of(30L)),
+                eq(List.of()),
+                eq(FIXED_NOW),
+                eq(FIXED_NOW.plusMinutes(1))
+        );
+    }
+
+    @Test
+    @DisplayName("다음 배치 선점 중 DB 예외가 발생해도 이미 제출된 비동기 배치는 완료 대기 후 예외를 전파한다")
+    void sendNotificationJob_awaitsInFlightBatchesWhenNextClaimFails() {
+        NotificationJobService service = createService(2);
+
+        List<ClaimedNotificationJob> firstBatch = List.of(
+                new ClaimedNotificationJob(40L, "tok-40", "구독40", 0)
+        );
+        when(stateService.claimPendingBatch(eq(FIXED_NOW), anyInt()))
+                .thenReturn(firstBatch)
+                .thenThrow(new RuntimeException("DB connection lost"));
+
+        AtomicBoolean firstBatchCompleted = new AtomicBoolean(false);
+        when(fcmSender.sendAllAsync(anyList())).thenAnswer(inv ->
+                CompletableFuture.supplyAsync(() -> {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    firstBatchCompleted.set(true);
+                    return List.of(new FcmMessageResult(true, null));
+                }, fcmThreadPool)
+        );
+
+        assertThatThrownBy(() -> service.sendNotificationJob(FIXED_NOW))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("DB connection lost");
+
+        // 예외 전파 시점에 첫 배치가 이미 완료 및 상태 반영까지 끝났어야 함
+        assertThat(firstBatchCompleted.get()).isTrue();
+        verify(stateService).recordBatchOutcome(
+                eq(List.of(40L)),
+                eq(List.of()),
+                eq(List.of()),
+                eq(List.of()),
+                eq(FIXED_NOW),
+                eq(FIXED_NOW.plusMinutes(1))
+        );
+    }
+
+    @Test
+    @DisplayName("UTC 기준 전날 18:00(KST 새벽 03:00 토요일) 프리로드 시 시스템 타임존이 아닌 KST 토요일 비트를 조회한다")
+    void preload_usesKstClockForDayBit() {
+        // 2026-05-01T18:00:00Z = 2026-05-02T03:00:00+09:00 (토요일)
+        Clock kstSaturdayAt3Am = Clock.fixed(Instant.parse("2026-05-01T18:00:00Z"), KST);
+        NotificationJobService service = createService(2, kstSaturdayAt3Am, 30L);
+
+        when(userNotificationRepository.findByTargetList(eq(DayBit.SATURDAY.getBit()), eq(0L), anyInt()))
+                .thenReturn(List.of());
+
+        service.preload(0L);
+
+        verify(userNotificationRepository).findByTargetList(eq(DayBit.SATURDAY.getBit()), eq(0L), anyInt());
+    }
+
+    @Test
+    @DisplayName("알림 테스트 컨트롤러는 local 프로파일에서만 활성화되도록 제한돼 있다")
+    void notificationTestController_isRestrictedToLocalProfile() {
+        Profile profile = NotificationTestController.class.getAnnotation(Profile.class);
+        assertThat(profile).isNotNull();
+        assertThat(profile.value()).containsExactly("local");
     }
 }

@@ -160,8 +160,8 @@ public class UserNotificationService {
     private void invalidToken(String token, FirebaseMessagingException e) {
         MessagingErrorCode code = e.getMessagingErrorCode();
 
-        if (code.equals(MessagingErrorCode.UNREGISTERED)
-                || code.equals(MessagingErrorCode.INVALID_ARGUMENT)) {
+        if (code == MessagingErrorCode.UNREGISTERED
+                || code == MessagingErrorCode.INVALID_ARGUMENT) {
             clearTokenService.invalidToken(token);
         }
     }

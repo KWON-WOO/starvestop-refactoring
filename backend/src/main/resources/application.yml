@@ -36,6 +36,11 @@ spring:
     active: local
   lifecycle:
     timeout-per-shutdown-phase: 30s
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
+      thread-name-prefix: "Scheduler-"
 
   security:
     oauth2:
@@ -78,6 +83,7 @@ fcm:
     pool-size: ${FCM_ASYNC_POOL_SIZE:32}
     queue-capacity: ${FCM_ASYNC_QUEUE_CAPACITY:160}
     max-in-flight: ${FCM_ASYNC_MAX_IN_FLIGHT:20}
+    batch-timeout-seconds: ${FCM_ASYNC_BATCH_TIMEOUT_SECONDS:30}
   zombie:
     timeout-minutes: ${FCM_ZOMBIE_TIMEOUT_MINUTES:10}
     max-retry-count: ${FCM_ZOMBIE_MAX_RETRY_COUNT:3}

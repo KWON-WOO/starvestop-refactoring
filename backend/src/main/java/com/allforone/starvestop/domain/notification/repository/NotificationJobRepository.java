@@ -127,7 +127,7 @@ public interface NotificationJobRepository extends JpaRepository<NotificationJob
                 n.nextRetryAt = NULL,
                 n.updatedAt = :now
             WHERE n.status = :processingStatus
-              AND COALESCE(n.processingStartedAt, n.updatedAt) <= :cutoff
+              AND n.processingStartedAt <= :cutoff
               AND n.retryCount + 1 >= :maxRetryCount
             """)
     int failExhaustedZombieJobs(
@@ -150,7 +150,7 @@ public interface NotificationJobRepository extends JpaRepository<NotificationJob
                 n.nextRetryAt = :now,
                 n.updatedAt = :now
             WHERE n.status = :processingStatus
-              AND COALESCE(n.processingStartedAt, n.updatedAt) <= :cutoff
+              AND n.processingStartedAt <= :cutoff
               AND n.retryCount + 1 < :maxRetryCount
             """)
     int requeueZombieJobs(

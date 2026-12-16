@@ -4,8 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 @Schema(description = "요일 비트(1,2,4,8,16,32,64)")
 @Getter
@@ -19,10 +21,11 @@ public enum DayBit {
     SATURDAY(32),   // 1<<5
     SUNDAY(64);     // 1<<6
 
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
     private final int bit;
 
-    public static int todayBit() {
-        DayOfWeek day = LocalDate.now().getDayOfWeek();
+    public static int of(DayOfWeek day) {
         return switch (day) {
             case MONDAY -> MONDAY.bit;
             case TUESDAY -> TUESDAY.bit;
@@ -32,5 +35,13 @@ public enum DayBit {
             case SATURDAY -> SATURDAY.bit;
             case SUNDAY -> SUNDAY.bit;
         };
+    }
+
+    public static int todayBit(Clock clock) {
+        return of(LocalDate.now(clock).getDayOfWeek());
+    }
+
+    public static int todayBit() {
+        return of(LocalDate.now(KST).getDayOfWeek());
     }
 }
