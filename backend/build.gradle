@@ -87,6 +87,10 @@ tasks.named('test') {
 
 test {
     useJUnitPlatform {
-        excludeTags 'concurrency'
+        if (!project.hasProperty('includeBenchmark')) {
+            excludeTags 'concurrency', 'benchmark'
+        } else {
+            excludeTags 'concurrency'
+        }
     }
 }
