@@ -40,4 +40,5 @@ out/
 .env
 
 ### fcm secret file ###
+*firebase-adminsdk*.json
 *fire-base-adminsdk*.json

@@ -16,8 +16,8 @@ public class NotificationJobJdbcRepository {
     public void bulkInsertIgnore(List<NotificationJob> jobs) {
         String sql = """
             INSERT IGNORE INTO notification_jobs
-            (user_id, token, subscription_name, target_datetime, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'PENDING', NOW(), NOW())
+            (user_id, token, subscription_name, target_datetime, status, retry_count, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'PENDING', 0, NOW(), NOW())
         """;
 
         jdbcTemplate.batchUpdate(sql, jobs, 1000, (ps, j) -> {

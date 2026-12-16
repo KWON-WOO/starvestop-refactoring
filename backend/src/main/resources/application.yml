@@ -73,7 +73,17 @@ payment:
   billing-secret-key: ${PAYMENT_SECRET_KEY}
 
 fcm:
-  secret-file: ${FCM_SECRET_FILE}
+  secret-file: ${FCM_SECRET_FILE:}
+  async:
+    pool-size: ${FCM_ASYNC_POOL_SIZE:32}
+    queue-capacity: ${FCM_ASYNC_QUEUE_CAPACITY:160}
+    max-in-flight: ${FCM_ASYNC_MAX_IN_FLIGHT:20}
+  zombie:
+    timeout-minutes: ${FCM_ZOMBIE_TIMEOUT_MINUTES:10}
+    max-retry-count: ${FCM_ZOMBIE_MAX_RETRY_COUNT:3}
+    recovery-delay-ms: ${FCM_ZOMBIE_RECOVERY_DELAY_MS:60000}
+  retry:
+    backoff-minutes: ${FCM_RETRY_BACKOFF_MINUTES:1}
 
 signup:
   admin: ${ADMIN_KEY}

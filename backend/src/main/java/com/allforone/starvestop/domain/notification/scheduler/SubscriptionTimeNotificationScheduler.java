@@ -5,19 +5,23 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 @Component
 @RequiredArgsConstructor
 public class SubscriptionTimeNotificationScheduler {
 
     private final NotificationJobService notificationJobService;
-    private final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private final Clock clock;
 
     @Scheduled(cron = "0 * * * * *", zone = "Asia/Seoul")
     public void sweepPendingNotifications() {
-        LocalDateTime now = LocalDateTime.now(KST);
-        notificationJobService.sendNotificationJob(now);
+        notificationJobService.sendNotificationJob(LocalDateTime.now(clock));
+    }
+
+    @Scheduled(fixedDelayString = "${fcm.zombie.recovery-delay-ms:60000}")
+    public void recoverZombieNotifications() {
+        notificationJobService.recoverZombieJobs(LocalDateTime.now(clock));
     }
 }

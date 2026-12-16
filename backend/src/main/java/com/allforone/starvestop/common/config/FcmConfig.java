@@ -7,6 +7,7 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 import javax.annotation.PostConstruct;
 import java.io.FileInputStream;
@@ -14,6 +15,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 
 @Configuration
+@Profile({"!local & !test"})
 public class FcmConfig {
 
     @Value("${fcm.secret-file}")
@@ -21,11 +23,11 @@ public class FcmConfig {
 
     @PostConstruct
     public void initialize() {
-        try {
-            FileInputStream fis = new FileInputStream(secretFile);
-
-            GoogleCredentials googleCredentials = GoogleCredentials
-                    .fromStream(fis);
+        if (!FirebaseApp.getApps().isEmpty()) {
+            return;
+        }
+        try (FileInputStream fis = new FileInputStream(secretFile)) {
+            GoogleCredentials googleCredentials = GoogleCredentials.fromStream(fis);
 
             FirebaseOptions options = FirebaseOptions.builder()
                     .setCredentials(googleCredentials)

@@ -23,8 +23,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +41,7 @@ public class UserNotificationController {
     private final UserNotificationService userNotificationService;
     private final NotificationJobService notificationJobService;
     private final DailyNotificationScheduler dailyNotificationScheduler;
+    private final Clock clock;
 
     @Operation(summary = "FCM 토큰 저장" + ApiRoleLabels.USER_OWNER)
     @PostMapping("/save/token")
@@ -84,32 +85,22 @@ public class UserNotificationController {
 
     @PostMapping("/test")
     public void test() {
-        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
-        notificationJobService.sendNotificationJob(now);
-    }
-
-    @PostMapping("/test/scheduler")
-    public void testScheduler() {
+        notificationJobService.sendNotificationJob(LocalDateTime.now(clock));
     }
 
     @PostMapping("/test/overhead/async")
     public void testAsyncNetworkOverheadTest() {
-
-        notificationJobService.asyncTest(LocalDateTime.now());
-
+        notificationJobService.asyncTest(LocalDateTime.now(clock));
     }
 
     @PostMapping("/test/overhead/sync")
     public void testSyncNetworkOverheadTest() {
-
-        notificationJobService.syncTest(LocalDateTime.now());
-
+        notificationJobService.syncTest(LocalDateTime.now(clock));
     }
 
     @PostMapping("/test/zombiejob")
     public void testRecoverZombieJobs() {
-        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
-        notificationJobService.recoverZombieJobs(now);
+        notificationJobService.recoverZombieJobs(LocalDateTime.now(clock));
     }
 
     @PostMapping("/test/preloading")
